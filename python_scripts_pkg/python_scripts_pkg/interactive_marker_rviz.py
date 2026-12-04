@@ -29,6 +29,7 @@ class InteractiveMarkerDemo(Node):
         return pose
     
     def get_init_pose(self):
+        self.timer_start.cancel()
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
         # Call on_timer function on a set interval
@@ -78,7 +79,8 @@ class InteractiveMarkerDemo(Node):
         # self.int_marker.pose.position.y = 0.0
         # self.int_marker.pose.position.z = 0.0
         self.trans=None
-        self.get_init_pose()
+        self.timer_start = self.create_timer(5.0, self.get_init_pose)
+        # self.get_init_pose()
         while self.trans is None:
             rclpy.spin_once(self)
         

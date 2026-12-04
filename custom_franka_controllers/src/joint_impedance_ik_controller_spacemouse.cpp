@@ -13,7 +13,7 @@
 // limitations under the License.
 
 #include <custom_franka_controllers/default_robot_behavior_utils.hpp>
-#include <custom_franka_controllers/joint_impedance_ik_controller.hpp>
+#include <custom_franka_controllers/joint_impedance_ik_controller_spacemouse.hpp>
 
 #include <chrono>
 #include <string>
@@ -27,7 +27,7 @@ using Vector7d = Eigen::Matrix<double, 7, 1>;
 namespace custom_franka_controllers {
 
 controller_interface::InterfaceConfiguration
-JointImpedanceIKController::command_interface_configuration() const {
+JointImpedanceIKControllerSpacemouse::command_interface_configuration() const {
   controller_interface::InterfaceConfiguration config;
   config.type = controller_interface::interface_configuration_type::INDIVIDUAL;
   for (int i = 1; i <= num_joints_; ++i) {
@@ -37,7 +37,7 @@ JointImpedanceIKController::command_interface_configuration() const {
 }
 
 controller_interface::InterfaceConfiguration
-JointImpedanceIKController::state_interface_configuration() const {
+JointImpedanceIKControllerSpacemouse::state_interface_configuration() const {
   controller_interface::InterfaceConfiguration config;
   config.type = controller_interface::interface_configuration_type::INDIVIDUAL;
   config.names = franka_cartesian_pose_->get_state_interface_names();
@@ -59,7 +59,7 @@ JointImpedanceIKController::state_interface_configuration() const {
   return config;
 }
 
-void JointImpedanceIKController::update_joint_states_() {
+void JointImpedanceIKControllerSpacemouse::update_joint_states_() {
   for (auto i = 0; i < num_joints_; ++i) {
     const auto& position_interface = state_interfaces_.at(16 + i);
     const auto& velocity_interface = state_interfaces_.at(23 + i);
@@ -71,22 +71,25 @@ void JointImpedanceIKController::update_joint_states_() {
   }
 }
 
-Vector7d JointImpedanceIKController::compute_torque_command_(
+Vector7d JointImpedanceIKControllerSpacemouse::compute_torque_command_(
     const Vector7d& joint_positions_desired,
     const Vector7d& joint_positions_current,
+    const Vector7d& joint_velocities_desired,
     const Vector7d& joint_velocities_current) {
   std::array<double, 7> coriolis_array = franka_robot_model_->getCoriolisForceVector();
   Vector7d coriolis(coriolis_array.data());
+
   const double kAlpha = 0.99;
   dq_filtered_ = (1 - kAlpha) * dq_filtered_ + kAlpha * joint_velocities_current;
+  //Vector7d dq_error = joint_velocities_desired - joint_velocities_current;
   Vector7d q_error = joint_positions_desired - joint_positions_current;
-  Vector7d tau_d_calculated =
-      k_gains_.cwiseProduct(q_error) - d_gains_.cwiseProduct(dq_filtered_) + coriolis;
+  Vector7d tau_d_calculated = k_gains_.cwiseProduct(q_error) - d_gains_.cwiseProduct(dq_filtered_) + coriolis;
+  //Vector7d tau_d_calculated = k_gains_.cwiseProduct(q_error) + d_gains_.cwiseProduct(dq_error) + coriolis;
 
   return tau_d_calculated;
 }
 
-controller_interface::return_type JointImpedanceIKController::update(
+controller_interface::return_type JointImpedanceIKControllerSpacemouse::update(
     const rclcpp::Time& /*time*/,
     const rclcpp::Duration& /*period*/) {
   update_joint_states_();
@@ -94,6 +97,10 @@ controller_interface::return_type JointImpedanceIKController::update(
 
   auto new_position = position_;
   auto new_orientation = orientation_;
+  if (reset_rviz) {
+    desired_linear_position_ = position_;
+    reset_rviz = false;
+  }
   if (rviz_target){
     new_position = desired_linear_position_;
   }
@@ -110,19 +117,33 @@ controller_interface::return_type JointImpedanceIKController::update(
 
   Vector7d joint_positions_desired_eigen(joint_positions_desired_.data());
   Vector7d joint_positions_current_eigen(joint_positions_current_.data());
+  Vector7d joint_velocities_desired_eigen = Vector7d::Zero();
   Vector7d joint_velocities_current_eigen(joint_velocities_current_.data());
 
-  auto tau_d_calculated = compute_torque_command_(
-      joint_positions_desired_eigen, joint_positions_current_eigen, joint_velocities_current_eigen);
+  auto tau_command = compute_torque_command_(
+      joint_positions_desired_eigen, joint_positions_current_eigen, joint_velocities_desired_eigen, joint_velocities_current_eigen);
 
+
+  // Torque-rate limiting
+  // const double dt = period.seconds();
+  // Vector7d max_delta_tau = tau_rate_max_ * dt;
+  // Vector7d delta_tau = tau_command - tau_previous_;
+  // delta_tau = delta_tau.cwiseMax(-max_delta_tau).cwiseMin(max_delta_tau);
+  // tau_command = tau_previous_ + delta_tau;
+  // // Absolute torque limits
+  // tau_command = tau_command.cwiseMax(tau_min_).cwiseMin(tau_max_);
+  // // Save for next iteration
+  // tau_previous_ = tau_command;
+
+  // Send commands
   for (int i = 0; i < num_joints_; i++) {
-    command_interfaces_[i].set_value(tau_d_calculated(i));
+      command_interfaces_[i].set_value(tau_command(i));
   }
 
   return controller_interface::return_type::OK;
 }
 
-CallbackReturn JointImpedanceIKController::on_init() {
+CallbackReturn JointImpedanceIKControllerSpacemouse::on_init() {
   franka_cartesian_pose_ =
       std::make_unique<franka_semantic_components::FrankaCartesianPoseInterface>(
           franka_semantic_components::FrankaCartesianPoseInterface(k_elbow_activated_));
@@ -130,7 +151,7 @@ CallbackReturn JointImpedanceIKController::on_init() {
   return CallbackReturn::SUCCESS;
 }
 
-bool JointImpedanceIKController::assign_parameters_() {
+bool JointImpedanceIKControllerSpacemouse::assign_parameters_() {
   arm_id_ = get_node()->get_parameter("arm_id").as_string() == "fr3";
   is_gripper_loaded_ = get_node()->get_parameter("load_gripper").as_string() == "false";
   arm_mounting_orientation_ =
@@ -163,7 +184,7 @@ bool JointImpedanceIKController::assign_parameters_() {
   return true;
 }
 
-CallbackReturn JointImpedanceIKController::on_configure(
+CallbackReturn JointImpedanceIKControllerSpacemouse::on_configure(
     const rclcpp_lifecycle::State& /*previous_state*/) {
   if (!assign_parameters_()) {
     return CallbackReturn::FAILURE;
@@ -222,7 +243,7 @@ CallbackReturn JointImpedanceIKController::on_configure(
 
   rviz_teleop_sub_ = get_node()->create_subscription<geometry_msgs::msg::Vector3>(
       "cartesian_velocity_controller_ses/target_pos", 3,
-      std::bind(&JointImpedanceIKController::targetPosCallback, this, std::placeholders::_1));
+      std::bind(&JointImpedanceIKControllerSpacemouse::targetPosCallback, this, std::placeholders::_1));
 
   RCLCPP_INFO(get_node()->get_logger(),
               "Subscribed to franka_controller/target_cartesian_velocity_percent.");
@@ -275,7 +296,7 @@ CallbackReturn JointImpedanceIKController::on_configure(
   return CallbackReturn::SUCCESS;
 }
 
-CallbackReturn JointImpedanceIKController::on_activate(
+CallbackReturn JointImpedanceIKControllerSpacemouse::on_activate(
     const rclcpp_lifecycle::State& /*previous_state*/) {
   dq_filtered_.setZero();
   joint_positions_desired_.reserve(num_joints_);
@@ -283,19 +304,26 @@ CallbackReturn JointImpedanceIKController::on_activate(
   joint_velocities_current_.reserve(num_joints_);
   joint_efforts_current_.reserve(num_joints_);
 
+  // Initialize desired position updates to zero for spacemouse teleop control
+  desired_linear_position_update_ = Eigen::Vector3d(0,0,0);
+  desired_angular_position_update_quaternion_ = Eigen::AngleAxisd(0.0, Eigen::Vector3d::UnitX());
+
+  // Initialize desired position updates to zero for RVIZ teleop control
+  reset_rviz = true;
+
   franka_cartesian_pose_->assign_loaned_state_interfaces(state_interfaces_);
   franka_robot_model_->assign_loaned_state_interfaces(state_interfaces_);
 
   return CallbackReturn::SUCCESS;
 }
 
-controller_interface::CallbackReturn JointImpedanceIKController::on_deactivate(
+controller_interface::CallbackReturn JointImpedanceIKControllerSpacemouse::on_deactivate(
     const rclcpp_lifecycle::State& /*previous_state*/) {
   franka_cartesian_pose_->release_interfaces();
   return CallbackReturn::SUCCESS;
 }
 
-void JointImpedanceIKController::spacemouse_callback(
+void JointImpedanceIKControllerSpacemouse::spacemouse_callback(
     const geometry_msgs::msg::Twist::SharedPtr msg) {
   // The values for max_linear_pos_update and max_angular_pos_update are empirically determined.
   // These values represent a tradeoff between precision in teleop control and speed.
@@ -310,8 +338,7 @@ void JointImpedanceIKController::spacemouse_callback(
   desired_angular_position_update_ =
       max_angular_pos_update * Eigen::Vector3d(msg->angular.x, msg->angular.y, msg->angular.z);
   desired_linear_position_update_ =
-      max_linear_pos_update *
-      Eigen::Vector3d(v_linear_world.x(), v_linear_world.y(), v_linear_world.z());
+      max_linear_pos_update * Eigen::Vector3d(v_linear_world.x(), v_linear_world.y(), v_linear_world.z());
 
   Eigen::AngleAxisd rollAngle(desired_angular_position_update_.x(), Eigen::Vector3d::UnitX());
   Eigen::AngleAxisd pitchAngle(desired_angular_position_update_.y(), Eigen::Vector3d::UnitY());
@@ -319,7 +346,7 @@ void JointImpedanceIKController::spacemouse_callback(
   desired_angular_position_update_quaternion_ = yawAngle * pitchAngle * rollAngle;
 }
 
-void JointImpedanceIKController::targetPosCallback(
+void JointImpedanceIKControllerSpacemouse::targetPosCallback(
     const geometry_msgs::msg::Vector3::SharedPtr msg) {
   const double max_linear_pos_update_rviz = 0.007;
   rviz_target = true;
@@ -337,7 +364,7 @@ void JointImpedanceIKController::targetPosCallback(
   desired_linear_position_ = position_ + delta;
 }
 
-tf2::Vector3 JointImpedanceIKController::transform_velocity_to_world_frame_(
+tf2::Vector3 JointImpedanceIKControllerSpacemouse::transform_velocity_to_world_frame_(
     const geometry_msgs::msg::Twist::SharedPtr& msg) const {
   tf2::Quaternion q;
   q.setRPY(arm_mounting_orientation_[0], arm_mounting_orientation_[1],
@@ -356,7 +383,7 @@ tf2::Vector3 JointImpedanceIKController::transform_velocity_to_world_frame_(
   return v_linear_world;
 }
 
-void JointImpedanceIKController::solve_ik_(const Eigen::Vector3d& new_position,
+void JointImpedanceIKControllerSpacemouse::solve_ik_(const Eigen::Vector3d& new_position,
                                            const Eigen::Quaterniond& new_orientation) {
   KDL::ChainFkSolverPos_recursive fk_solver(chain_);
   KDL::ChainIkSolverVel_pinv vel_solver(chain_);
@@ -382,5 +409,5 @@ void JointImpedanceIKController::solve_ik_(const Eigen::Vector3d& new_position,
 
 #include "pluginlib/class_list_macros.hpp"
 // NOLINTNEXTLINE
-PLUGINLIB_EXPORT_CLASS(custom_franka_controllers::JointImpedanceIKController,
+PLUGINLIB_EXPORT_CLASS(custom_franka_controllers::JointImpedanceIKControllerSpacemouse,
                        controller_interface::ControllerInterface)

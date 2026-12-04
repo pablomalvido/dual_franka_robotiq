@@ -1,4 +1,4 @@
-// Copyright (c) 2025 Franka Robotics GmbH
+// Copyright (c) 2023 Franka Robotics GmbH
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -18,30 +18,23 @@
 #include <string>
 
 #include <controller_interface/controller_interface.hpp>
-#include <custom_franka_controllers/robot_utils_impedance.hpp>
-#include <geometry_msgs/msg/twist.hpp>
+#include <custom_franka_controllers/robot_utils.hpp>
+#include <moveit_msgs/srv/get_position_ik.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include "franka_semantic_components/franka_cartesian_pose_interface.hpp"
 #include "franka_semantic_components/franka_robot_model.hpp"
-
-#include <tf2/LinearMath/Vector3.h>
-#include <urdf/model.h>
-#include <kdl/chain.hpp>
-#include <kdl/chainfksolverpos_recursive.hpp>
-#include <kdl/chainiksolverpos_nr_jl.hpp>
-#include <kdl/chainiksolvervel_pinv.hpp>
-#include <kdl/frames.hpp>
-#include <kdl/jntarray.hpp>
-#include <kdl_parser/kdl_parser.hpp>
 
 using CallbackReturn = rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn;
 
 namespace custom_franka_controllers {
 
 /**
- * joint impedance controller to move the robot to a desired pose.
+ * joint impedance example controller get desired pose and use inverse kinematics LMA
+ * (Levenberg-Marquardt) from Orocos KDL. IK returns the desired joint positions from the desired
+ * pose. Desired joint positions are fed to the impedance control law together with the current
+ * joint velocities to calculate the desired joint torques.
  */
-class JointImpedanceIKController : public controller_interface::ControllerInterface {
+class JointImpedanceWithIKTeleopController : public controller_interface::ControllerInterface {
  public:
   using Vector7d = Eigen::Matrix<double, 7, 1>;
   [[nodiscard]] controller_interface::InterfaceConfiguration command_interface_configuration()
@@ -56,11 +49,27 @@ class JointImpedanceIKController : public controller_interface::ControllerInterf
   CallbackReturn on_deactivate(const rclcpp_lifecycle::State& previous_state) override;
 
  private:
+  void update_joint_states();
+
   /**
-   * @brief updates the joint states from the state interfaces
+   * @brief Calculates the new pose based on the initial pose.
    *
+   * @return  Eigen::Vector3d calculated sinosuidal period for the x,z position of the pose.
    */
-  void update_joint_states_();
+  Eigen::Vector3d compute_new_position();
+
+  /**
+   * @brief creates the ik service request for ik service from moveit. Assigns the move-group,
+   * desired pose of the desired link.
+   *
+   * @return std::shared_ptr<moveit_msgs::srv::GetPositionIK::Request> request service message
+   */
+  std::shared_ptr<moveit_msgs::srv::GetPositionIK::Request> create_ik_service_request(
+      const Eigen::Vector3d& new_position,
+      const Eigen::Quaterniond& new_orientation,
+      const std::vector<double>& joint_positions_desired,
+      const std::vector<double>& joint_positions_current,
+      const std::vector<double>& joint_efforts_current);
 
   /**
    * @brief computes the torque commands based on impedance control law with compensated coriolis
@@ -68,39 +77,37 @@ class JointImpedanceIKController : public controller_interface::ControllerInterf
    *
    * @return Eigen::Vector7d torque for each joint of the robot
    */
-  Vector7d compute_torque_command_(const Vector7d& joint_positions_desired,
-                                   const Vector7d& joint_positions_current,
-                                   const Vector7d& joint_velocities_current);
+  Vector7d compute_torque_command(const Vector7d& joint_positions_desired,
+                                  const Vector7d& joint_positions_current,
+                                  const Vector7d& joint_velocities_current);
+
+  Vector7d limit_torque_command(
+        const Vector7d& requested_torque,
+        double dt);
 
   /**
    * @brief assigns the Kp, Kd and arm_id parameters
    *
    * @return true when parameters are present, false when parameters are not available
    */
-  bool assign_parameters_();
-
-  tf2::Vector3 transform_velocity_to_world_frame_(
-      const geometry_msgs::msg::Twist::SharedPtr& msg) const;
+  bool assign_parameters();
 
   std::unique_ptr<franka_semantic_components::FrankaCartesianPoseInterface> franka_cartesian_pose_;
 
   Eigen::Quaterniond orientation_;
   Eigen::Vector3d position_;
+  rclcpp::Client<moveit_msgs::srv::GetPositionIK>::SharedPtr compute_ik_client_;
 
   const bool k_elbow_activated_{false};
+  bool initialization_flag_{true};
 
   std::string arm_id_;
-  std::string namespace_prefix_;
-  urdf::Model model_;
-  KDL::Tree tree_;
-  KDL::Chain chain_;
-  unsigned int nj_;
-  KDL::JntArray q_min_, q_max_, q_init_, q_result_;
-  void solve_ik_(const Eigen::Vector3d& new_position, const Eigen::Quaterniond& new_orientation);
   bool is_gripper_loaded_ = true;
-  std::vector<double> arm_mounting_orientation_;
-
   std::string robot_description_;
+
+  double elapsed_time_{0.0};
+  double initial_robot_time_{0.0};
+  double robot_time_{0.0};
   std::unique_ptr<franka_semantic_components::FrankaRobotModel> franka_robot_model_;
 
   const std::string k_robot_state_interface_name{"robot_state"};
@@ -109,22 +116,31 @@ class JointImpedanceIKController : public controller_interface::ControllerInterf
   Vector7d dq_filtered_;
   Vector7d k_gains_;
   Vector7d d_gains_;
-  const int num_joints_{7};
+  int num_joints_{7};
+
+  // Cartesian and joint motion limits.
+    Eigen::Vector3d previous_cartesian_velocity_{Eigen::Vector3d::Zero()};
+    bool cartesian_velocity_initialized_{false};
+
+    double max_cartesian_velocity_{0.05};
+    double max_cartesian_acceleration_{0.1};
+
+    Vector7d joint_velocity_limit_{1.5,1.5,1.5,1.5,2.5,2.5,2.5};
+    bool stop_requested_{false};
+
+    // Torque magnitude and rate limits.
+    Vector7d max_torque_{30,30,30,30,5,5,5};
+    Vector7d max_torque_rate_{250,250,250,250,50,50,50};
+    Vector7d previous_torque_command_{Vector7d::Zero()};
+    bool torque_command_initialized_{false};
 
   std::vector<double> joint_positions_desired_;
   std::vector<double> joint_positions_current_{0, 0, 0, 0, 0, 0, 0};
   std::vector<double> joint_velocities_current_{0, 0, 0, 0, 0, 0, 0};
   std::vector<double> joint_efforts_current_{0, 0, 0, 0, 0, 0, 0};
 
-  // Spacemouse
-  rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr spacemouse_sub_;
-  void spacemouse_callback(const geometry_msgs::msg::Twist::SharedPtr msg);
   rclcpp::Subscription<geometry_msgs::msg::Vector3>::SharedPtr rviz_teleop_sub_;
   void targetPosCallback(const geometry_msgs::msg::Vector3::SharedPtr msg);
-  bool rviz_target = {false};
-  Eigen::Vector3d desired_linear_position_update_{0.0, 0.0, 0.0};
-  Eigen::Vector3d desired_angular_position_update_{0.0, 0.0, 0.0};
-  Eigen::Quaterniond desired_angular_position_update_quaternion_{1.0, 0.0, 0.0, 0.0};
   Eigen::Vector3d desired_linear_position_{0.0, 0.0, 0.0};
 };
 }  // namespace custom_franka_controllers

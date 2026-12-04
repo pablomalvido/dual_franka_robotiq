@@ -18,6 +18,7 @@ def generate_launch_description():
         package='rviz2',
         executable='rviz2',
         name='rviz2',
+        namespace='teleop',
         arguments=['-d', rviz_config],
         output='screen'
     )

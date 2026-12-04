@@ -54,13 +54,14 @@ controller_interface::return_type CartesianVelocityControllerSES::update(
   //RCLCPP_INFO(get_node()->get_logger(), "POSE: %.3f, %.3f, %.3f", position_(0), position_(1), position_(2));
 
   if (not vel_target_){
-    //RCLCPP_INFO(get_node()->get_logger(), "POSITION CONTROL MODE");
+    RCLCPP_INFO(get_node()->get_logger(), "POSITION CONTROL MODE");
     //vx_target_ = std::clamp(kp*(x_target_-position_(0)), -max_vx_, max_vx_);
     //vy_target_ = std::clamp(kp*(y_target_-position_(1)), -max_vy_, max_vy_);
     //vz_target_ = std::clamp(kp*(z_target_-position_(2)), -max_vz_, max_vz_);
     vx_target_ = kp*(x_target_-position_(0));
     vy_target_ = kp*(y_target_-position_(1));
     vz_target_ = kp*(z_target_-position_(2));
+    RCLCPP_INFO(get_node()->get_logger(), "vx_target_ = %.3f, vy_target_ = %.3f, vz_target_ = %.3f", vx_target_, vy_target_, vz_target_);
     limitVelocity(vx_target_, vy_target_, vz_target_, k_v_max_);
   }
 
@@ -138,8 +139,12 @@ CallbackReturn CartesianVelocityControllerSES::on_configure(
     get_node()->get_name() + std::string("/target_speed"), 3,
     std::bind(&CartesianVelocityControllerSES::targetSpeedCallback, this, std::placeholders::_1));
 
+  // target_pos_subscr_ = get_node()->create_subscription<geometry_msgs::msg::Vector3>(
+  //   get_node()->get_name() + std::string("/target_pos"), 3,
+  //   std::bind(&CartesianVelocityControllerSES::targetPosCallback, this, std::placeholders::_1));
+
   target_pos_subscr_ = get_node()->create_subscription<geometry_msgs::msg::Vector3>(
-    get_node()->get_name() + std::string("/target_pos"), 3,
+    "/cartesian_velocity_controller_ses/target_pos", 3,
     std::bind(&CartesianVelocityControllerSES::targetPosCallback, this, std::placeholders::_1));
 
   return CallbackReturn::SUCCESS;
@@ -217,6 +222,7 @@ void CartesianVelocityControllerSES::targetPosCallback(
   x_target_ = static_cast<double>(target->x);
   y_target_ = static_cast<double>(target->y);
   z_target_ = static_cast<double>(target->z);
+  //RCLCPP_INFO(get_node()->get_logger(), "RECEIVED MSG: x = %.3f, y = %.3f, z = %.3f", x_target_, y_target_, z_target_);
   vel_target_ = false;
   target_update = true;
 }
