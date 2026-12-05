@@ -120,7 +120,8 @@ controller_interface::return_type JointVelocityNullspaceControllerNomodel::updat
 
   // 3. Calculate primary task velocity
   Eigen::VectorXd x1_dot_desired;
-  calculate_primary_velocity(q, x1_dot_desired, position_only_);
+  Eigen::Vector3d current_velocity = J1 * dq;
+  calculate_primary_velocity(q, current_velocity, x1_dot_desired, position_only_);
 
   // 4. Calculate primary joint velocity
   Eigen::MatrixXd J1_pinv = pseudoinverse(J1);
@@ -274,6 +275,54 @@ CallbackReturn JointVelocityNullspaceControllerNomodel::on_configure(
 CallbackReturn JointVelocityNullspaceControllerNomodel::on_activate(
     const rclcpp_lifecycle::State& /*previous_state*/) {
   elapsed_time_ = rclcpp::Duration(0, 0);
+
+  // Read the current joint positions.
+    Vector7d q;
+    Vector7d dq;
+
+    if (!read_robot_state(q, dq)) {
+        RCLCPP_ERROR(
+            get_node()->get_logger(),
+            "Failed to read robot state during activation.");
+
+        return CallbackReturn::ERROR;
+    }
+
+    // Convert joint positions to KDL.
+    KDL::JntArray q_kdl(num_joints);
+
+    for (int i = 0; i < num_joints; ++i) {
+        q_kdl(i) = q[i];
+    }
+
+    // Calculate initial EE pose.
+    KDL::Frame initial_ee_pose;
+
+    if (primary_fk_solver_->JntToCart(
+            q_kdl,
+            initial_ee_pose) < 0) {
+
+        RCLCPP_ERROR(
+            get_node()->get_logger(),
+            "Failed to calculate initial EE position.");
+
+        return CallbackReturn::ERROR;
+    }
+
+    // Store initial Cartesian position in the base frame.
+    initial_ee_position_ <<
+        initial_ee_pose.p.x(),
+        initial_ee_pose.p.y(),
+        initial_ee_pose.p.z();
+
+    initial_ee_position_initialized_ = true;
+
+    RCLCPP_INFO(
+        get_node()->get_logger(),
+        "Initial EE position: [%.4f, %.4f, %.4f]",
+        initial_ee_position_.x(),
+        initial_ee_position_.y(),
+        initial_ee_position_.z());
 
   return CallbackReturn::SUCCESS;
 }
@@ -532,14 +581,62 @@ Eigen::MatrixXd pseudoinverse_damped(
 
 void JointVelocityNullspaceControllerNomodel::calculate_primary_velocity(
     const Vector7d& q,
+    const Eigen::Vector3d& current_velocity,
     Eigen::VectorXd& x1_dot_desired,
     bool position_only)
 {
-    if (position_only) {
-        x1_dot_desired = Eigen::Vector3d::Zero();
-    } else {
-        x1_dot_desired = Eigen::Matrix<double, 6, 1>::Zero();
+    if (!position_only) {
+        x1_dot_desired =
+            Eigen::Matrix<double, 6, 1>::Zero();
+        return;
     }
+
+    if (!initial_ee_position_initialized_) {
+        x1_dot_desired = Eigen::Vector3d::Zero();
+        return;
+    }
+
+    // Convert joint positions to KDL.
+    KDL::JntArray q_kdl(num_joints);
+
+    for (int i = 0; i < num_joints; ++i) {
+        q_kdl(i) = q[i];
+    }
+
+    // Calculate current EE pose.
+    KDL::Frame current_ee_pose;
+
+    if (primary_fk_solver_->JntToCart(
+            q_kdl,
+            current_ee_pose) < 0) {
+
+        x1_dot_desired = Eigen::Vector3d::Zero();
+
+        RCLCPP_ERROR_THROTTLE(
+            get_node()->get_logger(),
+            *get_node()->get_clock(),
+            1000,
+            "Failed to calculate current EE position.");
+
+        return;
+    }
+
+    // Current Cartesian EE position.
+    Eigen::Vector3d current_position(
+        current_ee_pose.p.x(),
+        current_ee_pose.p.y(),
+        current_ee_pose.p.z());
+
+    // Cartesian position error.
+    Eigen::Vector3d position_error =
+        initial_ee_position_ - current_position;
+
+    // Proportional Cartesian position controller.
+    const double Kp = 0.1;  // [1/s]
+    const double Kd = 0.1;  // Dimensionless
+
+    //x1_dot_desired = Kp * position_error - Kd * current_velocity; // 
+    x1_dot_desired = Eigen::Vector3d::Zero();
 }
 
 void JointVelocityNullspaceControllerNomodel::calculate_secondary_task(
@@ -694,6 +791,10 @@ bool JointVelocityNullspaceControllerNomodel::initialize_kinematics()
 
     primary_jacobian_solver_ =
         std::make_unique<KDL::ChainJntToJacSolver>(
+            primary_chain_);
+
+    primary_fk_solver_ =
+        std::make_unique<KDL::ChainFkSolverPos_recursive>(
             primary_chain_);
 
     // --------------------------------------------------

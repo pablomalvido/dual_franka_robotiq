@@ -243,7 +243,7 @@ def generate_launch_description():
 
     # Load controllers
     load_controllers = []
-    for controller in ['joint_state_broadcaster']: 
+    for controller in ['joint_state_broadcaster', 'joint_velocity_nullspace_controller_nomodel']: 
         load_controllers.append(
             ExecuteProcess(
                 cmd=[
@@ -257,7 +257,7 @@ def generate_launch_description():
         )
 
     load_inactive_controllers = []
-    for controller in ['gravity_compensation_example_controller', 'fr3_arm_controller', 'joint_velocity_nullspace_controller_nomodel']:
+    for controller in ['gravity_compensation_example_controller', 'fr3_arm_controller']:
         load_inactive_controllers.append(
             ExecuteProcess(
                 cmd=[

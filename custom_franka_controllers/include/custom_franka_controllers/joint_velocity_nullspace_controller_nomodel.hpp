@@ -156,6 +156,7 @@ class JointVelocityNullspaceControllerNomodel
 
     void calculate_primary_velocity(
         const Vector7d& q,
+        const Eigen::Vector3d& current_velocity,
         Eigen::VectorXd& x1_dot_desired,
         bool position_only);
 
@@ -252,6 +253,10 @@ class JointVelocityNullspaceControllerNomodel
 
     bool print_{false};
     int iter{0};
+
+    Eigen::Vector3d initial_ee_position_ = Eigen::Vector3d::Zero();
+    bool initial_ee_position_initialized_ = false;
+    std::unique_ptr<KDL::ChainFkSolverPos_recursive> primary_fk_solver_;
 
 
     // --------------------------------------------------

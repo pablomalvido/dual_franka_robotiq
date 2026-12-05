@@ -66,7 +66,7 @@ class FR3CollisionAvoidance(Node):
         )
 
         self.declare_parameter(
-            'max_velocity', 0.15
+            'max_velocity', 0.1
         )
 
         self.declare_parameter(
