@@ -19,6 +19,8 @@
   <depend>sensor_msgs</depend>
   <depend>std_srvs</depend>
   <depend>custom_msgs</depend>
+  <depend>orocos_kdl</depend>
+  <depend>kdl_parser</depend>
 
 
   <test_depend>ament_cmake</test_depend>

@@ -38,7 +38,8 @@ add_library(
         src/cartesian_force_to_velocity_controller.cpp
         src/cartesian_acceleration_controller.cpp
         src/cartesian_force_controller.cpp
-        src/joint_impedance_ik_controller_rviz.cpp)
+        src/joint_impedance_ik_controller_rviz.cpp
+        src/joint_velocity_nullspace_controller_nomodel.cpp)
 target_include_directories(
         ${PROJECT_NAME}
         PUBLIC
@@ -59,6 +60,8 @@ ament_target_dependencies(
         rclcpp_lifecycle
         std_srvs
         custom_msgs
+        orocos_kdl
+        kdl_parser
 )
 
 pluginlib_export_plugin_description_file(
@@ -88,6 +91,8 @@ if(BUILD_TESTING)
     find_package(ament_cmake_gmock REQUIRED)
     find_package(controller_manager REQUIRED)
     find_package(ros2_control_test_assets REQUIRED)
+    find_package(orocos_kdl REQUIRED)
+    find_package(kdl_parser REQUIRED)
 
     set(CPP_DIRECTORIES src include)
     ament_clang_format(CONFIG_FILE ../.clang-format ${CPP_DIRECTORIES})

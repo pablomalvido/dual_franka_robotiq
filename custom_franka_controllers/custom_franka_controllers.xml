@@ -35,6 +35,12 @@
             The joint impedance controller with inverse kinematics for teleoperation with rviz.
         </description>
     </class>
+    <class name="custom_franka_controllers/JointVelocityNullspaceControllerNomodel"
+           type="custom_franka_controllers::JointVelocityNullspaceControllerNomodel" base_class_type="controller_interface::ControllerInterface">
+        <description>
+            The joint velocity nullspace controller.
+        </description>
+    </class>
     <!-- <class name="franka_example_controllers/JointImpedanceWithIKTeleopController"
            type="franka_example_controllers::JointImpedanceWithIKTeleopController" base_class_type="controller_interface::ControllerInterface">
         <description>

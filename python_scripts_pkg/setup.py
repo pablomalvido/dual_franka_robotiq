@@ -38,7 +38,9 @@ setup(
             "ses_pretension_ring = python_scripts_pkg.ses_pretension_ring:main",
             "ses_pretension_angle = python_scripts_pkg.ses_pretension_angle:main",
             "ses_pretension_visibility = python_scripts_pkg.ses_pretension_visibility:main",
-            "rqt_save_moveit_config = python_scripts_pkg.rqt_save_moveit_config:main"
+            "rqt_save_moveit_config = python_scripts_pkg.rqt_save_moveit_config:main",
+            'collision_avoidance = python_scripts_pkg.collision_avoidance_node:main',
+            'interactive_obstacle = python_scripts_pkg.interactive_obstacle_node:main',
         ],
     },
 )

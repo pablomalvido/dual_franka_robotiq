@@ -29,7 +29,8 @@
           </xacro:if>
 
           <xacro:if value="${gazebo}">
-            <plugin>gz_ros2_control/GazeboSimSystem</plugin>
+            <!-- <plugin>gz_ros2_control/GazeboSimSystem</plugin> -->
+            <plugin>franka_ign_ros2_control/IgnitionSystem</plugin>
           </xacro:if>
 
           <xacro:if value="${use_fake_hardware == 0 and gazebo == 0 and multi_arm == 0}">
@@ -113,14 +114,16 @@
     <xacro:if value="${gazebo}">
       <xacro:unless value="${multi_arm}">
         <gazebo>
-          <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+          <!-- <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin"> -->
+          <plugin filename="franka_ign_ros2_control-system" name="ign_ros2_control::IgnitionROS2ControlPlugin">
             <!--parameters>$(find franka_robotiq)/config/franka_gazebo_controllers.yaml</parameters-->
             <!--parameters>$(find franka_bringup)/config/controllers.yaml</parameters-->
-            <parameters>$(find franka_robotiq)/config/${arm_prefix_modified}controllers.yaml</parameters>
+            <!-- <parameters>$(find franka_robotiq)/config/${arm_prefix_modified}controllers.yaml</parameters> -->
+            <parameters>$(find franka_robotiq)/config/controllers_repo_version_sim.yaml</parameters>
             <!--controller_manager_prefix_node_name>${ns}/</controller_manager_prefix_node_name-->
-            <ros>
+            <!-- <ros>
               <namespace>${ns}</namespace>
-            </ros>
+            </ros> -->
             <!--robot_param>robot_description</robot_param-->
           </plugin>
         </gazebo>
